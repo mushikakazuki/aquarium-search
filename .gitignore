@@ -1,0 +1,12 @@
+# Environment
+.env
+
+# Docker volumes (generated)
+frontend/.next/
+frontend/node_modules/
+backend/vendor/
+backend/storage/logs/*.log
+
+# OS
+.DS_Store
+Thumbs.db
