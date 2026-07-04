@@ -106,6 +106,16 @@ if [ ! -d "vendor" ] || [ -z "$(ls -A vendor 2>/dev/null)" ]; then
     composer install --no-interaction
 fi
 
+if [ ! -f ".env" ]; then
+    echo ">>> Creating .env from .env.example..."
+    cp .env.example .env
+fi
+
+if ! grep -q "^APP_KEY=base64:" .env; then
+    echo ">>> Generating app key..."
+    php artisan key:generate --force --no-interaction
+fi
+
 echo ">>> Waiting for MySQL..."
 until php -r "
 try {

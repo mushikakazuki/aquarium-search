@@ -1,0 +1,253 @@
+"水族館検索アプリ GraphQL API"
+
+type Query {
+    "水族館一覧（検索・絞り込み・並び替え・ページネーション対応）"
+    aquariums(
+        "名前・説明文のキーワード検索"
+        search: String @scope(name: "search")
+        "都道府県で絞り込み"
+        prefecture: String @eq
+        "タグ ID で絞り込み"
+        tagId: ID @scope(name: "tagId")
+        "JAZA 加盟のみ"
+        isJazaMember: Boolean @eq(key: "is_jaza_member")
+        "並び替え（人気順・レビュー順・新着順）"
+        sort: AquariumSort @scope(name: "sorted")
+    ): [Aquarium!]! @paginate(defaultCount: 20)
+
+    "水族館詳細"
+    aquarium(id: ID! @eq): Aquarium @find
+
+    "タグ一覧"
+    tags: [Tag!]! @all
+
+    "ログイン中ユーザー"
+    me: User @guard @auth
+
+    "修正依頼一覧（管理者のみ）"
+    correctionRequests(
+        status: String @eq
+    ): [CorrectionRequest!]!
+        @guard
+        @canModel(ability: "viewAny", model: "CorrectionRequest")
+        @paginate(defaultCount: 20)
+}
+
+type Mutation {
+    # ===== 認証 =====
+    register(
+        name: String! @rules(apply: ["required", "max:255"])
+        email: String! @rules(apply: ["required", "email", "unique:users,email"])
+        password: String! @rules(apply: ["required", "min:8"])
+    ): AuthPayload! @throttle(maxAttempts: 5, decayMinutes: 1)
+
+    login(email: String!, password: String!): AuthPayload!
+        @throttle(maxAttempts: 5, decayMinutes: 1)
+
+    logout: Boolean! @guard
+
+    # ===== レビュー（一般ユーザー: 自分のみ / 管理者: 全件削除可） =====
+    createReview(
+        aquarium_id: ID! @rules(apply: ["required", "exists:aquariums,id"])
+        rating: Int! @rules(apply: ["required", "integer", "min:1", "max:5"])
+        comment: String @rules(apply: ["nullable", "max:1000"])
+    ): Review!
+        @guard
+        @inject(context: "user.id", name: "user_id")
+        @create
+
+    updateReview(
+        id: ID!
+        rating: Int @rules(apply: ["integer", "min:1", "max:5"])
+        comment: String @rules(apply: ["nullable", "max:1000"])
+    ): Review!
+        @guard
+        @canFind(ability: "update", find: "id")
+        @update
+
+    deleteReview(id: ID!): Review
+        @guard
+        @canFind(ability: "delete", find: "id")
+        @delete
+
+    # ===== お気に入り / Visited =====
+    toggleFavorite(aquarium_id: ID!, type: FavoriteType!): Boolean! @guard
+
+    # ===== 修正依頼 =====
+    createCorrectionRequest(
+        aquarium_id: ID! @rules(apply: ["required", "exists:aquariums,id"])
+        field_name: String! @rules(apply: ["required", "max:100"])
+        content: String! @rules(apply: ["required", "max:2000"])
+    ): CorrectionRequest!
+        @guard
+        @inject(context: "user.id", name: "user_id")
+        @create
+
+    approveCorrectionRequest(
+        id: ID!
+        status: String!
+        admin_note: String
+    ): CorrectionRequest!
+        @guard
+        @canFind(ability: "approve", find: "id", model: "CorrectionRequest")
+
+    # ===== 水族館 CRUD（管理者のみ） =====
+    createAquarium(input: CreateAquariumInput! @spread): Aquarium!
+        @guard
+        @canModel(ability: "create")
+        @create
+
+    updateAquarium(id: ID!, input: UpdateAquariumInput! @spread): Aquarium!
+        @guard
+        @canFind(ability: "update", find: "id")
+        @update
+
+    deleteAquarium(id: ID!): Aquarium
+        @guard
+        @canFind(ability: "delete", find: "id")
+        @delete
+}
+
+enum AquariumSort {
+    "人気順（年間来場者数）"
+    POPULAR
+    "レビュー評価順"
+    RATING
+    "新着順"
+    NEWEST
+}
+
+enum FavoriteType {
+    WISHLIST
+    VISITED
+}
+
+type Aquarium {
+    id: ID!
+    name: String!
+    prefecture: String!
+    city: String
+    address: String
+    latitude: Float
+    longitude: Float
+    description: String
+    opening_hours: String
+    admission_fee_adult: Int
+    admission_fee_child: Int
+    annual_pass_fee: Int
+    official_url: String
+    image_url: String
+    access_info: String
+    is_jaza_member: Boolean!
+    annual_visitors: Int
+    water_volume: Int
+    stay_minutes: Int
+    indoor_rate: Int
+    average_rating: Float
+    review_count: Int
+    created_at: DateTime!
+    updated_at: DateTime!
+    reviews: [Review!]! @hasMany
+    shows: [Show!]! @hasMany
+    tags: [Tag!]! @belongsToMany
+}
+
+type Review {
+    id: ID!
+    rating: Int!
+    comment: String
+    user: User! @belongsTo
+    aquarium: Aquarium! @belongsTo
+    created_at: DateTime!
+    updated_at: DateTime!
+}
+
+type Show {
+    id: ID!
+    name: String!
+    start_time: String!
+    duration_minutes: Int
+    location: String
+}
+
+type Tag {
+    id: ID!
+    name: String!
+    aquariums: [Aquarium!]! @belongsToMany
+}
+
+type Favorite {
+    id: ID!
+    type: String!
+    aquarium: Aquarium! @belongsTo
+}
+
+type CorrectionRequest {
+    id: ID!
+    field_name: String!
+    content: String!
+    status: String!
+    admin_note: String
+    user: User! @belongsTo
+    aquarium: Aquarium! @belongsTo
+    created_at: DateTime!
+}
+
+type User {
+    id: ID!
+    name: String!
+    email: String!
+    is_admin: Boolean!
+    favorites: [Favorite!]! @hasMany
+}
+
+type AuthPayload {
+    token: String!
+    user: User!
+}
+
+input CreateAquariumInput {
+    name: String!
+    prefecture: String!
+    city: String
+    address: String
+    latitude: Float
+    longitude: Float
+    description: String
+    opening_hours: String
+    admission_fee_adult: Int
+    admission_fee_child: Int
+    annual_pass_fee: Int
+    official_url: String
+    image_url: String
+    access_info: String
+    is_jaza_member: Boolean
+    annual_visitors: Int
+    water_volume: Int
+    stay_minutes: Int
+    indoor_rate: Int
+}
+
+input UpdateAquariumInput {
+    name: String
+    prefecture: String
+    city: String
+    address: String
+    latitude: Float
+    longitude: Float
+    description: String
+    opening_hours: String
+    admission_fee_adult: Int
+    admission_fee_child: Int
+    annual_pass_fee: Int
+    official_url: String
+    image_url: String
+    access_info: String
+    is_jaza_member: Boolean
+    annual_visitors: Int
+    water_volume: Int
+    stay_minutes: Int
+    indoor_rate: Int
+}
+
+scalar DateTime @scalar(class: "Nuwave\\Lighthouse\\Schema\\Types\\Scalars\\DateTime")
